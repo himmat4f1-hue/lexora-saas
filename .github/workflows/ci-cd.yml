@@ -1,0 +1,71 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lexora
+          POSTGRES_PASSWORD: lexora123
+          POSTGRES_DB: lexora_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '20'
+        cache: 'npm'
+    
+    - name: Install dependencies
+      run: npm ci
+    
+    - name: Lint backend
+      run: npm run lint --workspace=apps/api
+    
+    - name: Lint frontend
+      run: npm run lint --workspace=apps/web
+    
+    - name: Type check backend
+      run: npm run type-check --workspace=apps/api
+    
+    - name: Type check frontend
+      run: npm run type-check --workspace=apps/web
+    
+    - name: Build backend
+      run: npm run build --workspace=apps/api
+    
+    - name: Build frontend
+      run: npm run build --workspace=apps/web
+
+  deploy:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Deploy to Render
+      uses: johnbeynon/render-deploy-action@v0.0.8
+      with:
+        service-id: ${{ secrets.RENDER_SERVICE_ID }}
+        api-token: ${{ secrets.RENDER_API_TOKEN }}
+        github-token: ${{ secrets.GITHUB_TOKEN }}
